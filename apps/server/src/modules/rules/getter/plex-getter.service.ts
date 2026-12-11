@@ -402,7 +402,61 @@ export class PlexGetterService {
           newestSeason.sort((a, b) => b.index - a.index);
           return new Date(+newestSeason[0].viewedAt * 1000);
         }
-        case 'sw_lastViewedAtThroughSeason': {
+        case 'sw_lastViewedAtAfterEpisode': {
+          if (metadata.type !== 'episode') {
+            return null;
+          }
+
+          const showRatingKey = metadata.grandparentRatingKey;
+          const targetSeason = metadata.parentIndex;
+          const targetEpisode = metadata.index;
+          // Specials and unnumbered episodes have no place in the running
+          // order, so the value is unknown and the item is held.
+          if (!targetSeason || targetEpisode === undefined) {
+            return undefined;
+          }
+          if (!showRatingKey) {
+            throw new Error('Plex episode metadata is missing its show');
+          }
+
+          const watchHistory = await this.plexApi.getWatchHistory(
+            showRatingKey,
+            true,
+            'show',
+            libraryId,
+          );
+          let latestViewedAtMs: number | undefined;
+
+          for (const view of watchHistory) {
+            // As for seasons: a row that cannot be placed stops the read, since
+            // dropping it would under-report views.
+            if (view.parentIndex === undefined || view.index === undefined) {
+              throw new Error(
+                `Plex history row for show ${showRatingKey} has no season or episode number (#3082)`,
+              );
+            }
+            const isLater =
+              view.parentIndex > targetSeason ||
+              (view.parentIndex === targetSeason && view.index > targetEpisode);
+            if (!isLater) continue;
+            const viewedAtMs = view.viewedAt * 1000;
+            if (!Number.isFinite(viewedAtMs) || viewedAtMs < 0) {
+              throw new Error('Plex history row has invalid view date');
+            }
+            if (
+              latestViewedAtMs === undefined ||
+              viewedAtMs > latestViewedAtMs
+            ) {
+              latestViewedAtMs = viewedAtMs;
+            }
+          }
+
+          return latestViewedAtMs === undefined
+            ? null
+            : new Date(latestViewedAtMs);
+        }
+        case 'sw_lastViewedAtThroughSeason':
+        case 'sw_lastViewedAtAfterSeason': {
           // Does not apply is an answer, not a failed read. The executor sweeps
           // a whole library at one dataType, so the transient signal would
           // freeze every item in a wrongly-typed group (#3402).
@@ -448,10 +502,14 @@ export class PlexGetterService {
               );
             }
 
+            // Specials (season 0) have no place in the order of seasons: they are
+            // never "later", and nothing is later than them.
             const qualifies =
-              currentSeason === 0
-                ? viewedSeason === 0
-                : viewedSeason > 0 && viewedSeason <= currentSeason;
+              prop.name === 'sw_lastViewedAtAfterSeason'
+                ? currentSeason > 0 && viewedSeason > currentSeason
+                : currentSeason === 0
+                  ? viewedSeason === 0
+                  : viewedSeason > 0 && viewedSeason <= currentSeason;
             if (!qualifies) continue;
             if (!Number.isFinite(view.viewedAt) || view.viewedAt < 0) {
               throw new Error('Plex history row has invalid view date');

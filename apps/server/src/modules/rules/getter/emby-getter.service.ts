@@ -297,7 +297,61 @@ export class EmbyGetterService {
           );
         }
 
-        case 'sw_lastViewedAtThroughSeason': {
+        case 'sw_lastViewedAtAfterEpisode': {
+          if (metadata.type !== 'episode') {
+            return null;
+          }
+
+          const showId = metadata.grandparentId;
+          const targetSeason = metadata.parentIndex;
+          // A multi-episode file ends at its last episode.
+          const targetEpisode = metadata.indexEnd ?? metadata.index;
+          // Specials and unnumbered episodes have no place in the running
+          // order, so the value is unknown and the item is held.
+          if (!targetSeason || targetEpisode === undefined) {
+            return undefined;
+          }
+          if (!showId) {
+            throw new Error('Emby episode metadata is missing its show');
+          }
+
+          const readChildren = (id: string, type: 'season' | 'episode') => {
+            const read = () =>
+              this.embyAdapter.getChildrenMetadata(id, type, true);
+            return (
+              arrLookupCache?.memoize(`emby:children:${id}`, read) ?? read()
+            );
+          };
+          let latestWatchedAt: Date | null = null;
+
+          for (const season of await readChildren(showId, 'season')) {
+            if (season.index === undefined || season.index < targetSeason) {
+              continue;
+            }
+            for (const episode of await readChildren(season.id, 'episode')) {
+              const isLater =
+                season.index > targetSeason || episode.index > targetEpisode;
+              if (!isLater) continue;
+              const readWatchedAt = () => this.getLastViewedAt(episode.id);
+              const watchedAt = await (arrLookupCache?.memoize(
+                `emby:episode-view-date:${episode.id}`,
+                readWatchedAt,
+              ) ?? readWatchedAt());
+              if (!watchedAt) continue;
+              if (!Number.isFinite(watchedAt.getTime())) {
+                throw new Error('Emby returned an invalid watch date');
+              }
+              if (!latestWatchedAt || watchedAt > latestWatchedAt) {
+                latestWatchedAt = watchedAt;
+              }
+            }
+          }
+
+          return latestWatchedAt;
+        }
+
+        case 'sw_lastViewedAtThroughSeason':
+        case 'sw_lastViewedAtAfterSeason': {
           // Does not apply is an answer, not a failed read (#3402) - see the
           // Plex getter.
           if (metadata.type !== 'season') {
@@ -340,10 +394,14 @@ export class EmbyGetterService {
               throw new Error('Emby returned an invalid season index');
             }
 
+            // Specials (season 0) have no place in the order of seasons: they are
+            // never "later", and nothing is later than them.
             const qualifies =
-              targetSeason === 0
-                ? seasonIndex === 0
-                : seasonIndex > 0 && seasonIndex <= targetSeason;
+              prop.name === 'sw_lastViewedAtAfterSeason'
+                ? targetSeason > 0 && seasonIndex > targetSeason
+                : targetSeason === 0
+                  ? seasonIndex === 0
+                  : seasonIndex > 0 && seasonIndex <= targetSeason;
             if (!qualifies) continue;
             if (!season.id) {
               throw new Error('Emby returned a season without an id');

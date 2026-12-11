@@ -545,6 +545,26 @@ export class RuleConstants {
           type: RuleType.DATE,
         },
         {
+          // Plex retained history includes views of episodes since removed
+          // from the library.
+          id: 55,
+          name: 'sw_lastViewedAtAfterSeason',
+          humanName: 'Newest episode view date in a later season',
+          mediaType: MediaType.SHOW,
+          showType: ['season'],
+          type: RuleType.DATE,
+        },
+        {
+          // The mirror of 55 for episodes: lets a rule keep only the furthest
+          // watched episode, so the media server still knows what comes next.
+          id: 56,
+          name: 'sw_lastViewedAtAfterEpisode',
+          humanName: 'Newest view date of a later episode',
+          mediaType: MediaType.SHOW,
+          showType: ['episode'],
+          type: RuleType.DATE,
+        },
+        {
           // TMDB (and Radarr) call a film series a "collection". The label
           // says franchise because a collection in Maintainerr is the media
           // server collection a rule group fills. Resolved through the
@@ -1875,6 +1895,26 @@ export class RuleConstants {
           humanName: 'Newest episode view date in this or an earlier season',
           mediaType: MediaType.SHOW,
           showType: ['season'],
+          type: RuleType.DATE,
+        },
+        {
+          // Jellyfin and Emby derive this from current episode children, so
+          // views of episodes since removed from the library do not count.
+          id: 55,
+          name: 'sw_lastViewedAtAfterSeason',
+          humanName: 'Newest episode view date in a later season',
+          mediaType: MediaType.SHOW,
+          showType: ['season'],
+          type: RuleType.DATE,
+        },
+        {
+          // The mirror of 55 for episodes: lets a rule keep only the furthest
+          // watched episode, so the media server still knows what comes next.
+          id: 56,
+          name: 'sw_lastViewedAtAfterEpisode',
+          humanName: 'Newest view date of a later episode',
+          mediaType: MediaType.SHOW,
+          showType: ['episode'],
           type: RuleType.DATE,
         },
         {

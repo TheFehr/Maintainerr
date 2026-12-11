@@ -1662,6 +1662,85 @@ describe('JellyfinGetterService', () => {
       await expect(getSeasonViewDate(1)).resolves.toBeNull();
     });
 
+    // 56: only episodes after the target one count, across seasons.
+    it.each([
+      [1, 1, new Date('2026-04-01')],
+      [1, 2, new Date('2026-03-01')],
+      [2, 1, null],
+    ])(
+      'returns the newest view after season %s episode %s',
+      async (seasonIndex, episodeIndex, expected) => {
+        jellyfinAdapter.getChildrenMetadata.mockImplementation(
+          async (parentId: string) =>
+            parentId === 'show-1'
+              ? [1, 2].map((index) =>
+                  createMediaItem({ id: `s${index}`, type: 'season', index }),
+                )
+              : (parentId === 's1' ? [1, 2] : [1]).map((index) =>
+                  createMediaItem({
+                    id: `${parentId}e${index}`,
+                    type: 'episode',
+                    index,
+                  }),
+                ),
+        );
+        jellyfinAdapter.getDescendantEpisodeWatchHistory.mockResolvedValue(
+          createDescendantWatchHistory({
+            s1e1: [{ watchedAt: new Date('2026-05-01') }],
+            s1e2: [{ watchedAt: new Date('2026-04-01') }],
+            s2e1: [{ watchedAt: new Date('2026-03-01') }],
+          }),
+        );
+        const episode = createMediaItem({
+          id: 'target',
+          type: 'episode',
+          index: episodeIndex,
+          parentIndex: seasonIndex,
+          grandparentId: 'show-1',
+        });
+        jellyfinAdapter.getMetadata.mockResolvedValue(episode);
+
+        await expect(
+          jellyfinGetterService.get(56, episode, 'episode', ruleGroup),
+        ).resolves.toEqual(expected);
+      },
+    );
+
+    // 55 is the mirror of 48: only seasons after the target count.
+    it.each([
+      [1, new Date('2026-03-01')],
+      [2, null],
+      [0, null],
+    ])(
+      'returns the newest view in seasons later than season %s',
+      async (target, expected) => {
+        mockShow(
+          [
+            createMediaItem({ id: 'specials', type: 'season', index: 0 }),
+            createMediaItem({ id: 'season-1', type: 'season', index: 1 }),
+            createMediaItem({ id: 'season-2', type: 'season', index: 2 }),
+          ],
+          {
+            'specials-episode': [{ watchedAt: new Date('2026-06-01') }],
+            'season-1-episode': [{ watchedAt: new Date('2026-04-20') }],
+            'season-2-episode': [{ watchedAt: new Date('2026-03-01') }],
+          },
+        );
+        const season = createMediaItem({
+          id: 'target-season',
+          type: 'season',
+          index: target,
+          parentId: 'show-1',
+        });
+        jellyfinAdapter.getMetadata.mockResolvedValue(season);
+
+        // Season 2 has views, but nothing follows it.
+        await expect(
+          jellyfinGetterService.get(55, season, 'season', ruleGroup),
+        ).resolves.toEqual(expected);
+      },
+    );
+
     it('returns undefined for an invalid qualifying watch date', async () => {
       mockShow(
         [createMediaItem({ id: 'season-1', type: 'season', index: 1 })],
